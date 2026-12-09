@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+outputs/
+data/images/
+data/annotations/
+# ICDAR 2015 images/annotations are not redistributed: download them from the
+# Robust Reading portal (see data/icdar/README.md). Split lists are versioned.
+data/icdar/images/
+data/icdar/annotations/

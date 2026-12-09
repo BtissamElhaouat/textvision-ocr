@@ -1,0 +1,7 @@
+# Versions for the recorded Windows/Python 3.14 experiment and the optional local web interface.
+numpy==2.5.5
+opencv-python==5.1.0.95
+packaging==26.4
+Pillow==13.0.0
+pytesseract==0.3.13
+Flask==3.1.3

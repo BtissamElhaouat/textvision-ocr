@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TextVision — Analyse OCR</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark">T</span><span>TextVision</span></a>
+    <span class="topbar-note">Computer Vision · Traitement local sur CPU</span>
+  </header>
+
+  <main class="page-shell">
+    <section class="intro">
+      <div class="eyebrow">PROJET DE RECONNAISSANCE DE TEXTE</div>
+      <h1>Détecter et lire le texte <span>dans une image</span></h1>
+      <p>Charge une image et lance l’analyse. TextVision choisit automatiquement une segmentation OCR adaptée ; les réglages restent facultatifs.</p>
+    </section>
+
+    <section class="workspace">
+      <div class="panel control-panel">
+        <div class="panel-heading">
+          <span class="step-number">01</span>
+          <div><h2>Image et paramètres</h2><p>JPG, JPEG ou PNG · 15 Mo maximum</p></div>
+        </div>
+
+        {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+
+        <form id="analysis-form" action="{{ url_for('analyze') }}" method="post" enctype="multipart/form-data">
+          <label class="upload-box" for="image-file">
+            <input id="image-file" name="image" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" required>
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong>Choisir une image</strong>
+            <span class="upload-hint">Clique pour parcourir tes fichiers</span>
+            <span id="file-name" class="file-name">Aucun fichier sélectionné</span>
+          </label>
+          <div id="client-error" class="alert alert-error hidden" role="alert"></div>
+          <div id="preview-wrap" class="preview-wrap hidden">
+            <img id="preview-image" alt="Aperçu de l’image sélectionnée">
+          </div>
+
+          <div class="auto-note"><strong>Détecteur appris v3 activé (par défaut)</strong><span>Un modèle préentraîné de détection de texte (DB PP-OCRv3, OpenCV DNN, CPU) repère les lignes de texte, même inclinées ; chaque zone est redressée puis lue par Tesseract (anglais ou français, au choix de la meilleure confiance). Les zones sans mot d’au moins 3 caractères sont écartées. Environ 1 à 4 s par image. Le texte manuscrit, calligraphié ou très stylisé reste mal lu ; vérifie toujours le résultat.</span></div>
+
+          <details class="advanced-settings">
+            <summary>Options avancées (facultatives)</summary>
+            <div class="form-field">
+              <label for="detector">Méthode de détection</label>
+              <select id="detector" name="detector">
+                {% for key, label in detectors.items() %}
+                  <option value="{{ key }}" {% if selected_detector == key %}selected{% endif %}>{{ label }}{% if key == 'learned' %} · meilleur F1 local (validation et tests){% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="language">Langue du texte</label>
+              <select id="language" name="language">
+                {% for key, label in languages.items() %}
+                  <option value="{{ key }}" {% if selected_language == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <label class="toggle-row">
+              <input type="checkbox" name="preprocess" value="adaptive" {% if selected_preprocess == 'adaptive' %}checked{% endif %}>
+              <span><strong>Prétraiter les pixels lus par Tesseract</strong><small>Seuillage adaptatif ; désactivé par défaut</small></span>
+            </label>
+
+            <div class="form-field">
+              <label for="psm">Segmentation Tesseract</label>
+              <select id="psm" name="psm">
+                <option value="auto" {% if selected_psm == 'auto' %}selected{% endif %}>Automatique — comparer PSM 6 et 11</option>
+                <option value="11" {% if selected_psm == 11 %}selected{% endif %}>PSM 11 — texte dispersé</option>
+                <option value="6" {% if selected_psm == 6 %}selected{% endif %}>PSM 6 — bloc uniforme</option>
+                <option value="8" {% if selected_psm == 8 %}selected{% endif %}>PSM 8 — un mot</option>
+                <option value="7" {% if selected_psm == 7 %}selected{% endif %}>PSM 7 — une ligne de texte</option>
+              </select>
+            </div>
+          </details>
+
+          <button id="analyze-button" class="button button-primary" type="submit"><span>Analyser l’image</span><span aria-hidden="true">→</span></button>
+          <p class="privacy-note">L’image est traitée localement et n’est pas ajoutée au jeu ICDAR ni aux résultats d’évaluation.</p>
+        </form>
+      </div>
+
+      <div class="panel explanation-panel">
+        <div class="panel-heading">
+          <span class="step-number">02</span>
+          <div><h2>Pipeline utilisé</h2><p>Les méthodes du projet existant</p></div>
+        </div>
+        <ol class="pipeline-list">
+          <li><span class="pipeline-icon">01</span><div><strong>Détection (détecteur appris v3)</strong><p>Le modèle DB localise les lignes de texte ; les méthodes MSER, composantes connexes et hybride restent dans les options avancées.</p></div></li>
+          <li><span class="pipeline-icon">02</span><div><strong>Préparation OCR</strong><p>Pour OpenCV : chaque boîte est recadrée ; le seuil adaptatif optionnel s’applique aux pixels lus par Tesseract.</p></div></li>
+          <li><span class="pipeline-icon">03</span><div><strong>Reconnaissance Tesseract</strong><p>Modèles anglais et français locaux ; la confiance est un indicateur fourni par Tesseract, pas une preuve.</p></div></li>
+        </ol>
+        <div class="honesty-note"><strong>À propos des scores</strong><p>Une image personnelle sans annotation donne des prédictions, pas une précision. Les résultats ICDAR se calculent séparément avec les annotations du projet.</p></div>
+        <div class="cpu-tag"><span class="status-dot"></span> Fonctionne localement · CPU · sans GPU</div>
+      </div>
+    </section>
+
+    <div id="loading" class="loading-overlay hidden" role="status" aria-live="polite">
+      <div class="spinner"></div><strong>Analyse en cours…</strong><span>Détection des zones puis reconnaissance OCR</span>
+    </div>
+
+    {% if result %}
+    <section class="results-section" id="results">
+      <div class="results-title">
+        <div><div class="eyebrow">RÉSULTAT DE L’ANALYSE</div><h2>{{ result.filename }}</h2></div>
+        <span class="count-badge">{{ result.count }} zone{% if result.count != 1 %}s{% endif %} détectée{% if result.count != 1 %}s{% endif %}</span>
+      </div>
+
+      {% if result.count == 0 %}
+        <div class="alert alert-info" role="status">Aucune zone de texte n’a été détectée. Essaie une autre méthode ou vérifie que le texte est assez grand et lisible.</div>
+      {% endif %}
+
+      <div class="image-comparison">
+        <figure class="image-card"><figcaption><span>Image originale</span><span class="image-meta">Entrée</span></figcaption><img src="{{ result.original_uri }}" alt="Image originale chargée"></figure>
+        <figure class="image-card"><figcaption><span>Zones détectées</span><span class="image-meta">{{ result.detector }} · {{ result.preprocess }} · {{ result.language_display }} · {{ result.psm_display }}</span></figcaption><img src="{{ result.annotated_uri }}" alt="Image annotée avec boîtes de texte"></figure>
+      </div>
+
+      <div class="result-grid">
+        <div class="panel recognized-panel">
+          <div class="panel-heading compact"><div><h2>Texte reconnu</h2><p>Transcription de Tesseract</p></div></div>
+          {% if result.count and result.recognized_text != 'Aucun texte reconnu.' %}
+            <pre class="recognized-text">{{ result.recognized_text }}</pre>
+          {% elif result.count %}
+            <div class="alert alert-info">Des zones ont été trouvées, mais Tesseract n’a reconnu aucun mot dans ces recadrages.</div>
+          {% else %}
+            <div class="empty-state">Aucun texte détecté.</div>
+          {% endif %}
+        </div>
+        <div class="panel details-panel">
+          <div class="panel-heading compact"><div><h2>Détail des zones</h2><p>Coordonnées en pixels · confiance fournie par Tesseract</p></div></div>
+          {% if result.detections %}
+          <div class="table-scroll"><table><thead><tr><th>#</th><th>Texte</th><th>Boîte (x, y, l, h)</th><th>Confiance</th></tr></thead><tbody>
+            {% for row in result.detections %}<tr><td>{{ row.index }}</td><td>{{ row.text or '—' }}</td><td>{{ row.x }}, {{ row.y }}, {{ row.width }}, {{ row.height }}</td><td>{{ row.confidence }}</td></tr>{% endfor %}
+          </tbody></table></div>
+          {% else %}<div class="empty-state">Aucune boîte à afficher.</div>{% endif %}
+          <p class="confidence-note">La confiance Tesseract n’est pas une probabilité calibrée de justesse.</p>
+        </div>
+      </div>
+
+      <div class="download-row">
+        <span>Télécharger les résultats</span>
+        <a class="button button-secondary" href="{{ url_for('download', result_id=result.download_id, kind='annotated') }}">Image annotée <span>↓</span></a>
+        <a class="button button-secondary" href="{{ url_for('download', result_id=result.download_id, kind='text') }}">Texte .txt <span>↓</span></a>
+        <a class="button button-secondary" href="{{ url_for('download', result_id=result.download_id, kind='json') }}">Résultats .json <span>↓</span></a>
+      </div>
+    </section>
+    {% endif %}
+
+    <footer class="page-footer">TextVision · MSER / OpenCV + Tesseract · Évaluation ICDAR locale décrite dans README.md</footer>
+  </main>
+
+  <script>
+    const fileInput = document.getElementById("image-file");
+    const detectorSelect = document.getElementById("detector");
+    const psmSelect = document.getElementById("psm");
+    const previewWrap = document.getElementById("preview-wrap");
+    const previewImage = document.getElementById("preview-image");
+    const fileName = document.getElementById("file-name");
+    const clientError = document.getElementById("client-error");
+    const form = document.getElementById("analysis-form");
+    const loading = document.getElementById("loading");
+    const allowedExtensions = [".jpg", ".jpeg", ".png"];
+    const maxBytes = 15 * 1024 * 1024;
+
+    detectorSelect.addEventListener("change", () => {
+      // Changing method returns segmentation to automatic unless the user has
+      // explicitly selected a compatible full-page PSM 6 or 11.
+      if (detectorSelect.value === "tesseract_page" && ["7", "8"].includes(psmSelect.value)) {
+        psmSelect.value = "auto";
+      } else if (detectorSelect.value !== "tesseract_page" && psmSelect.value === "11") {
+        psmSelect.value = "auto";
+      }
+    });
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      clientError.textContent = "";
+      clientError.classList.add("hidden");
+      previewWrap.classList.add("hidden");
+      if (!file) { fileName.textContent = "Aucun fichier sélectionné"; return; }
+      fileName.textContent = file.name;
+      const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      if (!allowedExtensions.includes(extension)) {
+        clientError.textContent = "Format non accepté. Sélectionne un fichier JPG, JPEG ou PNG.";
+        clientError.classList.remove("hidden"); fileInput.value = ""; return;
+      }
+      if (file.size > maxBytes) {
+        clientError.textContent = "Le fichier dépasse la limite de 15 Mo.";
+        clientError.classList.remove("hidden"); fileInput.value = ""; return;
+      }
+      previewImage.src = URL.createObjectURL(file);
+      previewWrap.classList.remove("hidden");
+    });
+
+    form.addEventListener("submit", (event) => {
+      if (!fileInput.files.length) return;
+      loading.classList.remove("hidden");
+      document.getElementById("analyze-button").disabled = true;
+    });
+  </script>
+</body>
+</html>
